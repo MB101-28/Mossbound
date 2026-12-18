@@ -1,0 +1,6 @@
+{
+  "name": "MOSSBOUND",
+  "description": "A cozy 2D pixel-art life simulation, exploration, gardening, and living-ecosystem adventure in Mossbound Valley.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

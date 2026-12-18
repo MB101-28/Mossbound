@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  html, body, #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.pixel-canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Custom cozy parchment scrollbars inside modals */
+.cozy-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.cozy-scroll::-webkit-scrollbar-track {
+  background: rgba(92, 65, 45, 0.08);
+  border-radius: 9999px;
+}
+.cozy-scroll::-webkit-scrollbar-thumb {
+  background: rgba(92, 65, 45, 0.28);
+  border-radius: 9999px;
+}
+.cozy-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(92, 65, 45, 0.45);
+}
