@@ -847,6 +847,83 @@ export const ITEMS: Record<string, ItemDef> = {
     value: 25,
     furnitureId: 'photo_frame',
   },
+  furn_sprinkler: {
+    id: 'furn_sprinkler',
+    name: 'Brass Sprinkler',
+    category: 'furniture',
+    emoji: '💦',
+    description: 'Automatically waters the 3×3 garden plot around it every morning!',
+    color: '#c9a34d',
+    stackable: true,
+    value: 95,
+    furnitureId: 'sprinkler',
+  },
+  furn_preserves_jar: {
+    id: 'furn_preserves_jar',
+    name: 'Preserves Jar',
+    category: 'furniture',
+    emoji: '🫙',
+    description: 'Turns berries & fruit into shimmering Artisan Jam worth 2.4×!',
+    color: '#a86b42',
+    stackable: true,
+    value: 110,
+    furnitureId: 'preserves_jar',
+  },
+  furn_beehive: {
+    id: 'furn_beehive',
+    name: 'Wildflower Beehive',
+    category: 'furniture',
+    emoji: '🐝',
+    description: 'Gently gathers golden honey every morning—faster near blooms!',
+    color: '#d9a441',
+    stackable: true,
+    value: 120,
+    furnitureId: 'beehive',
+  },
+  furn_tea_infuser: {
+    id: 'furn_tea_infuser',
+    name: 'Copper Tea Infuser',
+    category: 'furniture',
+    emoji: '🍵',
+    description: 'Brews soothing aromatic valley teas from herbs & mushrooms.',
+    color: '#b8764b',
+    stackable: true,
+    value: 105,
+    furnitureId: 'tea_infuser',
+  },
+  artisan_jam: {
+    id: 'artisan_jam',
+    name: 'Sunlit Artisan Jam',
+    category: 'meal',
+    emoji: '🍯',
+    description: 'Velvety small-batch preserves packed with valley sunshine.',
+    color: '#e05875',
+    stackable: true,
+    value: 78,
+    edible: true,
+  },
+  artisan_tea: {
+    id: 'artisan_tea',
+    name: 'Golden Moss Tea',
+    category: 'meal',
+    emoji: '🍵',
+    description: 'Fragrant steeped elixir treasured by travelers and spirits.',
+    color: '#6fb586',
+    stackable: true,
+    value: 72,
+    edible: true,
+  },
+  artisan_royal_honey: {
+    id: 'artisan_royal_honey',
+    name: 'Meadow Comb Honey',
+    category: 'meal',
+    emoji: '🐝',
+    description: 'Rich amber wildflower honey straight from your beehive.',
+    color: '#f2b830',
+    stackable: true,
+    value: 68,
+    edible: true,
+  },
 };
 
 export const CROPS: Record<string, CropDef> = {
@@ -1221,6 +1298,60 @@ export const FURNITURE: Record<string, FurnitureDef> = {
     indoorOnly: true,
     primaryColor: '#b58b59',
     accentColor: '#f2e8d5',
+  },
+  sprinkler: {
+    id: 'sprinkler',
+    name: 'Brass Sprinkler',
+    category: 'artisan',
+    emoji: '💦',
+    width: 1,
+    height: 1,
+    rotatable: false,
+    solid: true,
+    outdoorOnly: true,
+    primaryColor: '#c9a34d',
+    accentColor: '#75c4de',
+  },
+  preserves_jar: {
+    id: 'preserves_jar',
+    name: 'Preserves Jar',
+    category: 'artisan',
+    emoji: '🫙',
+    width: 1,
+    height: 1,
+    rotatable: false,
+    solid: true,
+    interactiveAction: 'artisan',
+    primaryColor: '#9e623d',
+    accentColor: '#e06384',
+  },
+  beehive: {
+    id: 'beehive',
+    name: 'Wildflower Beehive',
+    category: 'artisan',
+    emoji: '🐝',
+    width: 1,
+    height: 1,
+    rotatable: false,
+    solid: true,
+    interactiveAction: 'artisan',
+    outdoorOnly: true,
+    ecosystemTag: 'beehive',
+    primaryColor: '#d9a441',
+    accentColor: '#6b4720',
+  },
+  tea_infuser: {
+    id: 'tea_infuser',
+    name: 'Copper Tea Infuser',
+    category: 'artisan',
+    emoji: '🍵',
+    width: 1,
+    height: 1,
+    rotatable: false,
+    solid: true,
+    interactiveAction: 'artisan',
+    primaryColor: '#b8764b',
+    accentColor: '#75c488',
   },
 };
 
@@ -1963,6 +2094,51 @@ export const RECIPES: RecipeDef[] = [
     ingredients: [{ itemId: 'mat_wood', count: 2 }],
     unlockedByDefault: true,
   },
+  {
+    id: 'craft_sprinkler',
+    resultItemId: 'furn_sprinkler',
+    resultCount: 1,
+    station: 'workbench',
+    ingredients: [
+      { itemId: 'mat_stone', count: 4 },
+      { itemId: 'mat_wood', count: 2 },
+    ],
+    unlockedByDefault: true,
+  },
+  {
+    id: 'craft_preserves_jar',
+    resultItemId: 'furn_preserves_jar',
+    resultCount: 1,
+    station: 'workbench',
+    ingredients: [
+      { itemId: 'mat_wood', count: 4 },
+      { itemId: 'mat_stone', count: 2 },
+    ],
+    unlockedByDefault: true,
+  },
+  {
+    id: 'craft_beehive',
+    resultItemId: 'furn_beehive',
+    resultCount: 1,
+    station: 'workbench',
+    ingredients: [
+      { itemId: 'mat_wood', count: 5 },
+      { itemId: 'mat_fiber', count: 3 },
+      { itemId: 'crop_sunflower', count: 1 },
+    ],
+    unlockedByDefault: true,
+  },
+  {
+    id: 'craft_tea_infuser',
+    resultItemId: 'furn_tea_infuser',
+    resultCount: 1,
+    station: 'workbench',
+    ingredients: [
+      { itemId: 'mat_stone', count: 3 },
+      { itemId: 'mat_fiber', count: 2 },
+    ],
+    unlockedByDefault: true,
+  },
 
   // Kitchen cooking
   {
@@ -2073,3 +2249,89 @@ export const HOUSE_THEMES: Record<
     wallTheme: 'sky_panel',
   },
 };
+
+export const SEASON_FESTIVALS: {
+  season: 'Spring' | 'Summer' | 'Autumn' | 'Winter';
+  dayOfSeason: number;
+  name: string;
+  emoji: string;
+  description: string;
+  accentColor: string;
+}[] = [
+  {
+    season: 'Spring',
+    dayOfSeason: 7,
+    name: 'Blossom Lantern Festival',
+    emoji: '🌸',
+    description: 'Warm pink paper lanterns drift across the twilight sky over the valley.',
+    accentColor: '#f29eb3',
+  },
+  {
+    season: 'Summer',
+    dayOfSeason: 7,
+    name: 'Sunpetal Firework Night',
+    emoji: '🎆',
+    description: 'Sparkling golden blossoms illuminate the warm summer night above the meadow.',
+    accentColor: '#f5cb5c',
+  },
+  {
+    season: 'Autumn',
+    dayOfSeason: 7,
+    name: 'Amberfall Harvest Feast',
+    emoji: '🎃',
+    description: 'Lanterns glow bright as swirling golden leaves blanket the harvest paths.',
+    accentColor: '#e88b3a',
+  },
+  {
+    season: 'Winter',
+    dayOfSeason: 7,
+    name: 'Starlight Snow Festival',
+    emoji: '❄️',
+    description: 'Shimmering aurora ribbons ripple above crystalline falling snowflakes.',
+    accentColor: '#8ad8f0',
+  },
+];
+
+export const MARKET_CATALOG: {
+  itemId: string;
+  price: number;
+  category: 'seeds' | 'artisan' | 'decor' | 'supplies';
+  seasonOnly?: 'Spring' | 'Summer' | 'Autumn' | 'Winter';
+}[] = [
+  { itemId: 'seed_strawberry', price: 12, category: 'seeds' },
+  { itemId: 'seed_carrot', price: 10, category: 'seeds' },
+  { itemId: 'seed_tomato', price: 14, category: 'seeds' },
+  { itemId: 'seed_pumpkin', price: 22, category: 'seeds' },
+  { itemId: 'seed_sunflower', price: 15, category: 'seeds' },
+  { itemId: 'seed_lavender', price: 15, category: 'seeds' },
+  { itemId: 'seed_blueberry', price: 16, category: 'seeds' },
+  { itemId: 'seed_potato', price: 11, category: 'seeds' },
+  { itemId: 'seed_watermelon', price: 24, category: 'seeds' },
+  { itemId: 'seed_moonflower', price: 42, category: 'seeds' },
+  { itemId: 'seed_starberry', price: 55, category: 'seeds' },
+  { itemId: 'seed_mushroom', price: 18, category: 'seeds' },
+  { itemId: 'furn_sprinkler', price: 110, category: 'artisan' },
+  { itemId: 'furn_preserves_jar', price: 130, category: 'artisan' },
+  { itemId: 'furn_beehive', price: 145, category: 'artisan' },
+  { itemId: 'furn_tea_infuser', price: 125, category: 'artisan' },
+  { itemId: 'furn_lantern', price: 48, category: 'decor' },
+  { itemId: 'furn_planter', price: 42, category: 'decor' },
+  { itemId: 'furn_bench', price: 64, category: 'decor' },
+  { itemId: 'furn_birdhouse', price: 58, category: 'decor' },
+  { itemId: 'furn_lamp', price: 60, category: 'decor' },
+  { itemId: 'furn_sofa', price: 120, category: 'decor' },
+  { itemId: 'furn_bookshelf', price: 95, category: 'decor' },
+  { itemId: 'furn_rug', price: 55, category: 'decor' },
+  { itemId: 'mat_wood', price: 8, category: 'supplies' },
+  { itemId: 'mat_stone', price: 10, category: 'supplies' },
+  { itemId: 'mat_fiber', price: 6, category: 'supplies' },
+  { itemId: 'forage_honey', price: 26, category: 'supplies' },
+];
+
+export const TOOL_UPGRADE_COST: Record<1 | 2 | 3, { nextName: string; cost: number; reachLabel: string } | null> = {
+  1: { nextName: 'Silver Tools', cost: 220, reachLabel: 'Tills & waters 3 tiles ahead!' },
+  2: { nextName: 'Golden Tools', cost: 480, reachLabel: 'Waters & tills a lush 3×3 plot!' },
+  3: null,
+};
+
+export const SHIPPING_BIN_POS = { x: 24, y: 21 };

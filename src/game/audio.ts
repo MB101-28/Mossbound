@@ -74,7 +74,11 @@ class CozyAudioEngine {
     this.musicGain.gain.setTargetAtTime(this.settings.musicVolume * 0.25 * muteMult, now, 0.25);
 
     const rainBoost =
-      this.currentWeather === 'Rainy' || this.currentWeather === 'Stormy' ? 0.35 : 0.08;
+      this.currentWeather === 'Rainy' || this.currentWeather === 'Stormy'
+        ? 0.35
+        : this.currentWeather === 'Breezy' || this.currentWeather === 'Snowy'
+        ? 0.18
+        : 0.08;
     this.ambienceGain.gain.setTargetAtTime(
       this.settings.ambienceVolume * rainBoost * muteMult,
       now,
@@ -88,7 +92,13 @@ class CozyAudioEngine {
 
     if (this.rainFilter) {
       const freq =
-        this.currentWeather === 'Rainy' || this.currentWeather === 'Stormy' ? 1100 : 420;
+        this.currentWeather === 'Rainy' || this.currentWeather === 'Stormy'
+          ? 1100
+          : this.currentWeather === 'Breezy'
+          ? 640
+          : this.currentWeather === 'Snowy'
+          ? 320
+          : 420;
       this.rainFilter.frequency.setTargetAtTime(freq, now, 0.5);
     }
   }

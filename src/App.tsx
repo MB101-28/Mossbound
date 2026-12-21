@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CustomizeModal } from './components/CustomizeModal';
+import { DaySummaryModal } from './components/DaySummaryModal';
 import { DialogueModal } from './components/DialogueModal';
 import { FishingMinigame } from './components/FishingMinigame';
 import { GameHUD } from './components/GameHUD';
@@ -7,6 +8,7 @@ import { CraftModalTab, InventoryCraftModal } from './components/InventoryCraftM
 import { JournalModal, JournalTab } from './components/JournalModal';
 import { MapModal } from './components/MapModal';
 import { PauseSettingsModal } from './components/PauseSettingsModal';
+import { ShopModal } from './components/ShopModal';
 import { TitleScreen } from './components/TitleScreen';
 import { audioEngine } from './game/audio';
 import {
@@ -20,9 +22,17 @@ import {
   NPCS,
   QUESTS,
   RESTORATION_SITES,
+  SHIPPING_BIN_POS,
   SPECIES,
   TILE_SIZE,
 } from './game/data';
+import {
+  buyMarketItem,
+  getArtisanInputOutput,
+  getFestivalForDay,
+  shipItemFromInventory,
+  upgradePlayerTools,
+} from './game/economy';
 import {
   createParticlePool,
   Particle,
@@ -62,6 +72,7 @@ import {
 } from './game/simulation';
 import {
   AudioSettings,
+  DaySummaryReport,
   Direction,
   GamePhase,
   GameSaveData,
@@ -69,7 +80,9 @@ import {
   NPCDef,
   PlayerAction,
   PlayerAppearance,
+  Season,
   TerrainTileType,
+  Weather,
   WildlifeEntity,
   WorldEditAction,
 } from './game/types';
@@ -80,6 +93,15 @@ import {
   isWalkableWorldTile,
   isWaterTile,
 } from './game/worldGen';
+import {
+  createWeatherAtmosphere,
+  getNextDynamicWeather,
+  getSeasonalParticleColors,
+  getSeasonEmoji,
+  getWeatherEmoji,
+  getWindGust,
+  updateWeatherAtmosphere,
+} from './game/weather';
 
 type ActiveModal =
   | null
@@ -87,6 +109,8 @@ type ActiveModal =
   | 'bag'
   | 'journal'
   | 'map'
+  | 'shop'
+  | 'day_summary'
   | 'pause'
   | 'dialogue'
   | 'fishing';
@@ -106,6 +130,8 @@ export default function App() {
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [craftTab, setCraftTab] = useState<CraftModalTab>('bag');
   const [journalTab, setJournalTab] = useState<JournalTab>('progress');
+  const [shopTab, setShopTab] = useState<'market' | 'ship' | 'upgrade' | 'bulletin'>('market');
+  const [daySummary, setDaySummary] = useState<DaySummaryReport | null>(null);
   const [uiTick, setUiTick] = useState(0);
   const [contextPrompt, setContextPrompt] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -139,6 +165,9 @@ export default function App() {
   const redoStackRef = useRef<WorldEditAction[]>([]);
   const particlesRef = useRef<Particle[]>(createParticlePool());
   const particleCursorRef = useRef({ index: 0 });
+  const atmosphereRef = useRef(
+    createWeatherAtmosphere(saveRef.current.season, saveRef.current.weather)
+  );
   const wildlifeRef = useRef<WildlifeEntity[]>([]);
   const speechBubblesRef = useRef<{ x: number; y: number; text: string; ttl: number }[]>([]);
   const cameraRef = useRef({ x: 22, y: 22, zoom: 1.45 });
@@ -176,14 +205,28 @@ export default function App() {
     const metrics = computeEcosystemMetrics(save, worldMap);
     const list = wildlifeRef.current;
 
+    // Seasonal fauna polish: swap warm butterflies out during snowy Winter!
+    if (save.season === 'Winter') {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const sp = SPECIES[list[i].speciesId];
+        if (sp && sp.behavior === 'flutter' && !list[i].isCompanion) {
+          list.splice(i, 1);
+        }
+      }
+    }
+
     // Keep companion + up to 28 region-appropriate creatures
     const targetCount = Math.min(34, 18 + Math.floor(metrics.valleyHarmonyScore / 7));
     if (list.length < targetCount) {
-      const regions = Object.keys(SPECIES);
+      const regions = Object.keys(SPECIES).filter(
+        (id) => save.season !== 'Winter' || SPECIES[id]?.behavior !== 'flutter'
+      );
       const px = save.playerPos.x;
       const py = save.playerPos.y;
       const nearRegion = getRegionAt(px, py);
-      const eligibleNear = getEligibleSpeciesForRegionAndTime(save, nearRegion, metrics);
+      const eligibleNear = getEligibleSpeciesForRegionAndTime(save, nearRegion, metrics).filter(
+        (id) => save.season !== 'Winter' || SPECIES[id]?.behavior !== 'flutter'
+      );
       const pool = eligibleNear.length > 0 ? eligibleNear : regions;
 
       for (let i = list.length; i < targetCount; i++) {
@@ -378,6 +421,11 @@ export default function App() {
       return { label: '[E] Enter Cottage', type: 'enter_cottage' as const };
     }
 
+    // Wooden Shipping Bin beside cottage clearing
+    if (Math.hypot(px - SHIPPING_BIN_POS.x - 0.5, py - SHIPPING_BIN_POS.y - 0.5) <= 1.9) {
+      return { label: '[E] 📦 Open Shipping Bin', type: 'open_ship' as const };
+    }
+
     // Nearby NPC
     for (const npc of save.npcs) {
       if (Math.hypot(px - npc.x, py - npc.y) <= 2.1) {
@@ -413,13 +461,33 @@ export default function App() {
       }
     }
 
-    // Outdoor pickup / interactive furniture
+    // Outdoor pickup / interactive furniture (incl. Artisan Machines!)
     for (const f of save.placedFurniture) {
       if (f.scene !== 'world') continue;
       const def = FURNITURE[f.furnitureId];
       if (!def) continue;
       if (pickupModeRef.current && Math.hypot(px - (f.x + 0.5), py - (f.y + 0.5)) <= 2.1) {
         return { label: `[E] Pick Up ${def.name}`, type: 'pickup_furn' as const, uid: f.uid };
+      }
+      if (def.interactiveAction === 'artisan' && Math.hypot(px - (f.x + 0.5), py - (f.y + 0.5)) <= 1.95) {
+        const job = save.artisanJobs?.[f.uid];
+        if (job?.ready) {
+          const out = ITEMS[job.outputItemId];
+          return {
+            label: `[E] Collect ${out?.emoji ?? '✨'} ${out?.name ?? 'Artisan Good'}`,
+            type: 'use_artisan' as const,
+            uid: f.uid,
+            furnitureId: f.furnitureId,
+          };
+        }
+        return {
+          label: job
+            ? `${def.emoji} Crafting (${Math.round((job.progressMinutes / Math.max(1, job.durationMinutes)) * 100)}%)`
+            : `[E] ${def.emoji} Load ${def.name}`,
+          type: 'use_artisan' as const,
+          uid: f.uid,
+          furnitureId: f.furnitureId,
+        };
       }
       if (def.interactiveAction === 'sit' && Math.hypot(px - (f.x + 0.5), py - (f.y + 0.5)) <= 1.8) {
         return { label: `[E] Sit on ${def.name}`, type: 'use_furn' as const, action: 'sit' };
@@ -543,12 +611,93 @@ export default function App() {
           bumpUi();
           return;
         }
+        if (nearest.type === 'open_ship') {
+          audioEngine.playUiClick();
+          setShopTab('ship');
+          setActiveModal('shop');
+          return;
+        }
+        if (nearest.type === 'use_artisan') {
+          const existing = save.artisanJobs[nearest.uid];
+          if (existing?.ready) {
+            addItemToInventory(save.inventory, existing.outputItemId, 1);
+            const outDef = ITEMS[existing.outputItemId];
+            delete save.artisanJobs[nearest.uid];
+            addProgressionXp(save, 'crafter', 22);
+            audioEngine.playHarvest();
+            burstParticles(save.playerPos.x, save.playerPos.y - 0.3, 'sparkle', '#f7d86b', 16);
+            playerAnimRef.current.action = 'celebrate';
+            playerAnimRef.current.actionTimer = 0.4;
+            showToast(`✨ Collected ${outDef?.emoji ?? ''} ${outDef?.name ?? 'Artisan Good'}!`);
+            bumpUi();
+            return;
+          }
+          if (existing) {
+            const pct = Math.round((existing.progressMinutes / Math.max(1, existing.durationMinutes)) * 100);
+            showToast(`⏳ Still crafting... (${pct}%)`);
+            return;
+          }
+          if (nearest.furnitureId === 'beehive') {
+            showToast('🐝 Bees are happily gathering pollen nearby!');
+            return;
+          }
+          // Try selected hotbar slot first, otherwise find any compatible crop/herb in backpack
+          let chosenIdx = -1;
+          let recipe: { outputItemId: string; durationMinutes: number } | null = null;
+          const held = save.inventory[save.selectedHotbarIndex];
+          if (held) {
+            const tryHeld = getArtisanInputOutput(nearest.furnitureId, held.itemId);
+            if (tryHeld) {
+              chosenIdx = save.selectedHotbarIndex;
+              recipe = tryHeld;
+            }
+          }
+          if (chosenIdx === -1) {
+            for (let i = 0; i < save.inventory.length; i++) {
+              const s = save.inventory[i];
+              if (!s) continue;
+              const cand = getArtisanInputOutput(nearest.furnitureId, s.itemId);
+              if (cand) {
+                chosenIdx = i;
+                recipe = cand;
+                break;
+              }
+            }
+          }
+          if (chosenIdx >= 0 && recipe) {
+            const used = save.inventory[chosenIdx]!;
+            const usedName = ITEMS[used.itemId]?.name ?? used.itemId;
+            used.count -= 1;
+            if (used.count <= 0) save.inventory[chosenIdx] = null;
+            save.artisanJobs[nearest.uid] = {
+              machineUid: nearest.uid,
+              inputItemId: used.itemId,
+              outputItemId: recipe.outputItemId,
+              progressMinutes: 0,
+              durationMinutes: recipe.durationMinutes,
+              ready: false,
+            };
+            audioEngine.playPlant();
+            burstParticles(save.playerPos.x, save.playerPos.y, 'sparkle', '#f2b866', 10);
+            showToast(`🫙 Loaded ${usedName}! Check back soon for ${ITEMS[recipe.outputItemId]?.name}.`);
+            bumpUi();
+          } else {
+            showToast(
+              nearest.furnitureId === 'preserves_jar'
+                ? 'Carry a crop or fruit (like strawberry/apple) to make jam!'
+                : 'Carry lavender, sunflower, mushroom, or honey to brew tea!'
+            );
+          }
+          return;
+        }
         if (nearest.type === 'use_furn') {
           if (nearest.action === 'sleep') {
-            const { newDay, newSeason } = sleepToNextMorning(save);
+            const { summary } = sleepToNextMorning(save);
+            syncWildlifePopulation();
             audioEngine.playDiscover();
-            showToast(`☀️ Good morning! ${newSeason}, Day ${newDay}.`);
             saveGameToLocalStorage(save);
+            setDaySummary(summary);
+            setActiveModal('day_summary');
             bumpUi();
             return;
           }
@@ -647,24 +796,60 @@ export default function App() {
       if (!item) return;
 
       if (item.id === 'tool_hoe') {
-        const res = tillTile(save, worldMap, tx, ty);
-        if (res.ok) {
+        const targets: [number, number][] = [[tx, ty]];
+        if (save.toolTier === 2) {
+          targets.push([tx + facing.dx, ty + facing.dy], [tx + facing.dx * 2, ty + facing.dy * 2]);
+        } else if (save.toolTier === 3) {
+          for (let oy = -1; oy <= 1; oy++) {
+            for (let ox = -1; ox <= 1; ox++) {
+              if (ox !== 0 || oy !== 0) targets.push([tx + ox, ty + oy]);
+            }
+          }
+        }
+        let anyOk = false;
+        let lastMsg = '';
+        for (const [cx, cy] of targets) {
+          const res = tillTile(save, worldMap, cx, cy);
+          lastMsg = res.message;
+          if (res.ok) {
+            anyOk = true;
+            burstParticles(cx + 0.5, cy + 0.5, 'dust', '#8f6747', 5);
+          }
+        }
+        if (anyOk) {
           audioEngine.playTill();
-          burstParticles(tx + 0.5, ty + 0.5, 'dust', '#8f6747', 6);
           playerAnimRef.current.action = 'plant';
           playerAnimRef.current.actionTimer = 0.3;
         }
-        showToast(res.message);
+        showToast(save.toolTier > 1 && anyOk ? `⚒️ Tilled ${targets.length > 1 ? 'garden patch' : 'soil'}!` : lastMsg);
         bumpUi();
       } else if (item.id === 'tool_can') {
-        const res = waterCropAt(save, tx, ty);
-        if (res.ok) {
+        const targets: [number, number][] = [[tx, ty]];
+        if (save.toolTier === 2) {
+          targets.push([tx + facing.dx, ty + facing.dy], [tx + facing.dx * 2, ty + facing.dy * 2]);
+        } else if (save.toolTier === 3) {
+          for (let oy = -1; oy <= 1; oy++) {
+            for (let ox = -1; ox <= 1; ox++) {
+              if (ox !== 0 || oy !== 0) targets.push([tx + ox, ty + oy]);
+            }
+          }
+        }
+        let wateredCount = 0;
+        let lastMsg = '';
+        for (const [cx, cy] of targets) {
+          const res = waterCropAt(save, cx, cy);
+          lastMsg = res.message;
+          if (res.ok) {
+            wateredCount += 1;
+            burstParticles(cx + 0.5, cy + 0.4, 'water', '#80d0eb', 7);
+          }
+        }
+        if (wateredCount > 0) {
           audioEngine.playWater();
-          burstParticles(tx + 0.5, ty + 0.4, 'water', '#80d0eb', 10);
           playerAnimRef.current.action = 'water';
           playerAnimRef.current.actionTimer = 0.4;
         }
-        showToast(res.message);
+        showToast(wateredCount > 1 ? `💦 Watered ${wateredCount} plants!` : lastMsg);
         bumpUi();
       } else if (item.category === 'seed') {
         const res = plantCrop(save, worldMap, tx, ty, item.id);
@@ -823,6 +1008,11 @@ export default function App() {
         setActiveModal('journal');
         return;
       }
+      if (e.code === 'KeyB') {
+        setShopTab('market');
+        setActiveModal('shop');
+        return;
+      }
       if (e.code === 'Tab') {
         e.preventDefault();
         setActiveModal('map');
@@ -913,6 +1103,7 @@ export default function App() {
     let lastShownMinute = -1;
     let lastPrompt: string | null = null;
     let ambientParticleAccum = 0;
+    let nextDynamicWeatherMin = saveRef.current.minuteOfDay + 260;
 
     const step = (now: number) => {
       const rawDt = (now - lastTime) / 1000;
@@ -921,7 +1112,7 @@ export default function App() {
       const timeSec = now / 1000;
       const save = saveRef.current;
       const anim = playerAnimRef.current;
-      const minRenderGapMs = 24;
+      const minRenderGapMs = Math.min(60, Math.max(32, lastRenderCostMs * 1.45));
 
       if (phaseRef.current === 'title') {
         // Frame the mossy cottage and clearing cleanly in the right two-thirds of the title screen
@@ -1014,6 +1205,28 @@ export default function App() {
                     ? 'wood'
                     : 'grass'
                 );
+                // Cozy footstep puffs (snowflakes, fallen leaves, water splashes, or dust!)
+                if (save.playerPos.scene === 'world') {
+                  const puffColor =
+                    tile === 'shallow_water'
+                      ? '#d9f4ff'
+                      : atmosphereRef.current.snowCover > 0.45
+                      ? '#edf7fa'
+                      : atmosphereRef.current.leafCover > 0.45
+                      ? '#e88b43'
+                      : '#d6caa8';
+                  spawnParticle(particlesRef.current, particleCursorRef.current, {
+                    x: save.playerPos.x + (Math.random() - 0.5) * 0.25,
+                    y: save.playerPos.y + 0.25,
+                    vx: (Math.random() - 0.5) * 0.6,
+                    vy: -0.4 - Math.random() * 0.3,
+                    life: 0.38,
+                    maxLife: 0.38,
+                    size: tile === 'shallow_water' ? 3 : running ? 3.5 : 2.5,
+                    color: puffColor,
+                    kind: tile === 'shallow_water' ? 'ripple' : 'dust',
+                  });
+                }
               }
             }
           } else if (anim.actionTimer <= 0) {
@@ -1041,12 +1254,19 @@ export default function App() {
         anim.squash.x += (1 - anim.squash.x) * Math.min(1, dt * 10);
         anim.squash.y += (1 - anim.squash.y) * Math.min(1, dt * 10);
 
-        // Smooth camera follow with integer pixel tile sizes (32px indoors, 24px outdoors)
-        const targetCamX = save.playerPos.scene === 'cottage' ? COTTAGE_WIDTH * 0.5 : save.playerPos.x;
-        const targetCamY = save.playerPos.scene === 'cottage' ? COTTAGE_HEIGHT * 0.5 : save.playerPos.y;
+        // Smooth camera follow with full-frame cottage fit so mahogany border & doorway always clear HUD/hotbar
+        const isCottage = save.playerPos.scene === 'cottage';
+        const targetCamX = isCottage ? COTTAGE_WIDTH * 0.5 : save.playerPos.x;
+        const targetCamY = isCottage ? COTTAGE_HEIGHT * 0.5 + 0.55 : save.playerPos.y;
         cameraRef.current.x += (targetCamX - cameraRef.current.x) * Math.min(1, dt * 8);
         cameraRef.current.y += (targetCamY - cameraRef.current.y) * Math.min(1, dt * 8);
-        cameraRef.current.zoom = save.playerPos.scene === 'cottage' ? 1.0 : 0.75;
+        if (isCottage) {
+          const fitW = (canvas.width - 72) / (COTTAGE_WIDTH * TILE_SIZE);
+          const fitH = (canvas.height - 96) / (COTTAGE_HEIGHT * TILE_SIZE);
+          cameraRef.current.zoom = Math.max(0.55, Math.min(0.84, Math.min(fitW, fitH)));
+        } else {
+          cameraRef.current.zoom = 0.75;
+        }
 
         // Wildlife AI update
         for (const w of wildlifeRef.current) {
@@ -1131,21 +1351,38 @@ export default function App() {
         );
       }
 
-      // Ambient weather & firefly particles
+      // Smooth dynamic seasonal & weather atmosphere interpolation
+      updateWeatherAtmosphere(atmosphereRef.current, save.season, save.weather, dt);
+
+      // Gentle automatic intra-day dynamic weather transitions (every ~4.5 game hours)
+      if (phaseRef.current === 'playing' && modalRef.current === null && save.minuteOfDay >= nextDynamicWeatherMin) {
+        const nextW = getNextDynamicWeather(save.weather, save.season, Math.random());
+        save.weather = nextW;
+        nextDynamicWeatherMin = save.minuteOfDay + 240 + Math.random() * 140;
+        if (nextDynamicWeatherMin >= 1440) nextDynamicWeatherMin -= 1440;
+        showToast(`${getWeatherEmoji(nextW)} Weather shifting to ${nextW}`);
+        bumpUi();
+      }
+
+      // Lush ambient seasonal weather particles (falling autumn leaves, winter snowflakes, spring petals, rain, fireflies)
       ambientParticleAccum += dt;
-      if (ambientParticleAccum >= 0.12 && save.playerPos.scene === 'world') {
+      if (ambientParticleAccum >= 0.13 && save.playerPos.scene === 'world') {
         ambientParticleAccum = 0;
         const cx = cameraRef.current.x;
         const cy = cameraRef.current.y;
-        const isNight = save.minuteOfDay >= 1140 || save.minuteOfDay < 340;
+        const atm = atmosphereRef.current;
+        const wind = getWindGust(atm, timeSec);
+        const isNight = save.minuteOfDay >= 1170 || save.minuteOfDay < 330;
+        const palette = getSeasonalParticleColors(save.season, save.weather);
 
         if (save.weather === 'Rainy' || save.weather === 'Stormy') {
-          for (let i = 0; i < 3; i++) {
+          const dropCount = save.weather === 'Stormy' ? 6 : 4;
+          for (let i = 0; i < dropCount; i++) {
             spawnParticle(particlesRef.current, particleCursorRef.current, {
-              x: cx + (Math.random() - 0.5) * 26,
-              y: cy - 10 + Math.random() * 14,
-              vx: -1.5,
-              vy: 9,
+              x: cx + (Math.random() - 0.5) * 32 + wind * 2,
+              y: cy - 11 + Math.random() * 14,
+              vx: -1.8 - wind * 2.4,
+              vy: 9.5 + Math.random() * 2.5,
               life: 0.9,
               maxLife: 0.9,
               size: 2,
@@ -1153,51 +1390,99 @@ export default function App() {
               kind: 'rain',
             });
           }
-        } else if (save.weather === 'Snowy' || save.season === 'Winter') {
-          spawnParticle(particlesRef.current, particleCursorRef.current, {
-            x: cx + (Math.random() - 0.5) * 26,
-            y: cy - 10,
-            vx: Math.sin(timeSec) * 0.6,
-            vy: 2.1,
-            life: 3.5,
-            maxLife: 3.5,
-            size: 3,
-            color: '#f2f9fa',
-            kind: 'snow',
-          });
+          if (Math.random() < 0.4) {
+            spawnParticle(particlesRef.current, particleCursorRef.current, {
+              x: cx + (Math.random() - 0.5) * 24,
+              y: cy + (Math.random() - 0.5) * 14,
+              vx: 0,
+              vy: 0,
+              life: 0.45,
+              maxLife: 0.45,
+              size: 4,
+              color: '#d8f2ff',
+              kind: 'ripple',
+            });
+          }
+        }
+
+        if (save.weather === 'Snowy' || save.season === 'Winter') {
+          const flakeCount = save.weather === 'Snowy' ? 4 : 2;
+          for (let i = 0; i < flakeCount; i++) {
+            const isCrystal = Math.random() < 0.28;
+            spawnParticle(particlesRef.current, particleCursorRef.current, {
+              x: cx + (Math.random() - 0.5) * 34 - wind * 3,
+              y: cy - 11 + Math.random() * 5,
+              vx: wind * 1.4 + (Math.random() - 0.5) * 0.6,
+              vy: 1.5 + Math.random() * 1.2,
+              life: 4.5,
+              maxLife: 4.5,
+              size: isCrystal ? 3.5 : 1.6 + Math.random() * 1.4,
+              color: palette[i % palette.length],
+              kind: 'snow',
+            });
+          }
         } else if (save.season === 'Autumn') {
+          // Iconic swirling golden, amber, russet & crimson falling autumn leaves!
+          const leafCount = save.weather === 'Breezy' ? 3 : 2;
+          for (let i = 0; i < leafCount; i++) {
+            if (i === 1 && Math.random() < 0.35) continue;
+            spawnParticle(particlesRef.current, particleCursorRef.current, {
+              x: cx + (Math.random() - 0.5) * 32 - wind * 3,
+              y: cy - 10 + Math.random() * 4,
+              vx: 0.8 + wind * 2.1 + (Math.random() - 0.5) * 0.5,
+              vy: 1.15 + Math.random() * 0.75,
+              life: 4.8,
+              maxLife: 4.8,
+              size: 4.2 + Math.random() * 2.2,
+              color: palette[Math.floor(Math.random() * palette.length)],
+              rotSpeed: (Math.random() - 0.5) * 5.0,
+              kind: 'leaf',
+            });
+          }
+        } else if (save.season === 'Spring' && (save.weather === 'Breezy' || Math.random() < 0.55)) {
+          // Drifting cherry blossom petals
           spawnParticle(particlesRef.current, particleCursorRef.current, {
-            x: cx + (Math.random() - 0.5) * 24,
-            y: cy - 9,
-            vx: 0.8 + Math.random() * 0.6,
-            vy: 1.4,
-            life: 3.2,
-            maxLife: 3.2,
-            size: 4,
-            color: Math.random() < 0.5 ? '#df7f38' : '#ebb24d',
-            kind: 'leaf',
+            x: cx + (Math.random() - 0.5) * 30 - wind * 2,
+            y: cy - 10,
+            vx: 0.7 + wind * 1.6,
+            vy: 1.05 + Math.random() * 0.5,
+            life: 4.2,
+            maxLife: 4.2,
+            size: 3.2 + Math.random() * 1.2,
+            color: palette[Math.floor(Math.random() * palette.length)],
+            kind: 'petal',
           });
         }
-        if (isNight || save.minuteOfDay >= 1020) {
+
+        if ((isNight || save.minuteOfDay >= 1020) && save.weather !== 'Stormy' && Math.random() < 0.7) {
           spawnParticle(particlesRef.current, particleCursorRef.current, {
-            x: cx + (Math.random() - 0.5) * 20,
-            y: cy + (Math.random() - 0.5) * 14,
-            vx: (Math.random() - 0.5) * 0.7,
+            x: cx + (Math.random() - 0.5) * 24,
+            y: cy + (Math.random() - 0.5) * 16,
+            vx: (Math.random() - 0.5) * 0.65,
             vy: (Math.random() - 0.5) * 0.5,
-            life: 2.4,
-            maxLife: 2.4,
-            size: 2.5,
+            life: 2.8,
+            maxLife: 2.8,
+            size: 2.4,
             color: '#fff599',
             kind: 'firefly',
           });
         }
       }
 
-      // Tick particles & speech bubbles
+      // Tick particles with gentle sinusoidal leaf/snow flutter sway
       for (const pt of particlesRef.current) {
         if (!pt.active) continue;
-        pt.x += pt.vx * dt;
-        pt.y += pt.vy * dt;
+        if (pt.kind === 'leaf' || pt.kind === 'petal') {
+          pt.x += (pt.vx + Math.sin(timeSec * 2.4 + pt.phase) * 0.75) * dt;
+          pt.y += pt.vy * dt;
+          pt.rot += pt.rotSpeed * dt;
+        } else if (pt.kind === 'snow') {
+          pt.x += (pt.vx + Math.sin(timeSec * 1.8 + pt.phase) * 0.55) * dt;
+          pt.y += pt.vy * dt;
+        } else {
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+        }
         pt.life -= dt;
         if (pt.life <= 0) pt.active = false;
       }
@@ -1241,6 +1526,7 @@ export default function App() {
           npcDefs: NPCS,
           wildlife: wildlifeRef.current,
           particles: particlesRef.current,
+          atmosphere: atmosphereRef.current,
           cameraX: cameraRef.current.x,
           cameraY: cameraRef.current.y,
           zoom: cameraRef.current.zoom,
@@ -1406,6 +1692,10 @@ export default function App() {
             setActiveModal('journal');
           }}
           onOpenMap={() => setActiveModal('map')}
+          onOpenShop={() => {
+            setShopTab('market');
+            setActiveModal('shop');
+          }}
           onSaveNow={() => {
             saveGameToLocalStorage(saveRef.current);
             setHasSave(true);
@@ -1419,6 +1709,27 @@ export default function App() {
           onInteract={() => handleActionOrInteract(false)}
           onTouchMove={(dx, dy) => {
             touchMoveRef.current = { dx, dy };
+          }}
+          onCycleSeasonWeather={() => {
+            const seasons: Season[] = ['Spring', 'Summer', 'Autumn', 'Winter'];
+            const nextIdx = (seasons.indexOf(saveRef.current.season) + 1) % seasons.length;
+            const nextSeason = seasons[nextIdx];
+            saveRef.current.season = nextSeason;
+            saveRef.current.weather =
+              nextSeason === 'Winter'
+                ? 'Snowy'
+                : nextSeason === 'Autumn'
+                ? 'Breezy'
+                : nextSeason === 'Spring'
+                ? 'Breezy'
+                : 'Sunny';
+            syncWildlifePopulation();
+            audioEngine.playUiClick();
+            const fest = getFestivalForDay(nextSeason, saveRef.current.day);
+            showToast(
+              `${getSeasonEmoji(nextSeason)} ${nextSeason} · ${saveRef.current.weather} ${getWeatherEmoji(saveRef.current.weather)}${fest ? ` · ${fest.emoji} ${fest.name}!` : ''}`
+            );
+            bumpUi();
           }}
         />
       )}
@@ -1642,10 +1953,81 @@ export default function App() {
         />
       )}
 
+      {activeModal === 'shop' && (
+        <ShopModal
+          save={saveRef.current}
+          initialTab={shopTab}
+          onClose={() => setActiveModal(null)}
+          onBuyItem={(itemId) => {
+            const res = buyMarketItem(saveRef.current, itemId, addItemToInventory);
+            if (res.ok) audioEngine.playHarvest();
+            showToast(res.message);
+            bumpUi();
+          }}
+          onShipSlot={(slotIndex, amount) => {
+            const res = shipItemFromInventory(saveRef.current, slotIndex, amount);
+            if (res.ok) audioEngine.playUiClick();
+            showToast(res.message);
+            bumpUi();
+          }}
+          onUpgradeTools={() => {
+            const res = upgradePlayerTools(saveRef.current);
+            if (res.ok) audioEngine.playDiscover();
+            showToast(res.message);
+            bumpUi();
+          }}
+          onFulfillRequest={(requestId) => {
+            const save = saveRef.current;
+            const req = save.dailyRequests.find((r) => r.id === requestId);
+            if (!req || req.completed) return;
+            if (countItemInInventory(save.inventory, req.itemId) < req.count) return;
+            removeItemFromInventory(save.inventory, req.itemId, req.count);
+            req.completed = true;
+            save.coins += req.rewardCoins;
+            save.totalEarnedCoins += req.rewardCoins;
+            const npcState = save.npcs.find((n) => n.id === req.npcId);
+            if (npcState) {
+              npcState.friendship = Math.min(100, npcState.friendship + 15);
+              npcState.hearts = Math.min(5, Math.floor(npcState.friendship / 20));
+            }
+            addProgressionXp(save, 'community', 25);
+            audioEngine.playDiscover();
+            showToast(`💌 Request fulfilled! Earned +${req.rewardCoins} 🪙 & friendship!`);
+            bumpUi();
+          }}
+        />
+      )}
+
+      {activeModal === 'day_summary' && daySummary && (
+        <DaySummaryModal
+          summary={daySummary}
+          totalCoins={saveRef.current.coins}
+          onContinue={() => {
+            setActiveModal(null);
+            setDaySummary(null);
+          }}
+        />
+      )}
+
       {activeModal === 'pause' && (
         <PauseSettingsModal
           audio={saveRef.current.audio}
           hudPrefs={saveRef.current.hudPrefs}
+          season={saveRef.current.season}
+          weather={saveRef.current.weather}
+          onChangeSeason={(s: Season) => {
+            saveRef.current.season = s;
+            syncWildlifePopulation();
+            audioEngine.playUiClick();
+            showToast(`${getSeasonEmoji(s)} Season shifted to ${s}`);
+            bumpUi();
+          }}
+          onChangeWeather={(w: Weather) => {
+            saveRef.current.weather = w;
+            audioEngine.playUiClick();
+            showToast(`${getWeatherEmoji(w)} Weather shifted to ${w}`);
+            bumpUi();
+          }}
           onUpdateAudio={(next: AudioSettings) => {
             saveRef.current.audio = next;
             audioEngine.updateSettings(next);

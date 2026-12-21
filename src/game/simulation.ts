@@ -15,6 +15,7 @@ import {
 } from './data';
 import {
   AudioSettings,
+  DaySummaryReport,
   Direction,
   EcosystemMetrics,
   GameSaveData,
@@ -29,6 +30,13 @@ import {
   Weather,
   WorldEditAction,
 } from './types';
+import {
+  advanceArtisanJobs,
+  applyMorningSprinklers,
+  buildMorningSummary,
+  generateDailyRequests,
+  settleShippingBin,
+} from './economy';
 import { getRegionAt, isWalkableCottageTile, isWalkableWorldTile, WorldMapData } from './worldGen';
 
 export const SAVE_STORAGE_KEY = 'mossbound_valley_save_v1';
@@ -76,6 +84,10 @@ export function createStarterCottageFurniture(): PlacedFurniture[] {
     { uid: 'f_armchair', furnitureId: 'armchair', scene: 'cottage', x: 6, y: 4, rotation: 0 },
     { uid: 'f_bookshelf2', furnitureId: 'bookshelf', scene: 'cottage', x: 13, y: 8, rotation: 0 },
     { uid: 'f_lamp2', furnitureId: 'floor_lamp', scene: 'cottage', x: 11, y: 11, rotation: 0 },
+    // Living outdoor artisan starter corner beside your garden plot!
+    { uid: 'w_hive_starter', furnitureId: 'beehive', scene: 'world', x: 16, y: 22, rotation: 0 },
+    { uid: 'w_jar_starter', furnitureId: 'preserves_jar', scene: 'world', x: 17, y: 22, rotation: 0 },
+    { uid: 'w_sprinkler_starter', furnitureId: 'sprinkler', scene: 'world', x: 18, y: 23, rotation: 0 },
   ];
 }
 
@@ -183,6 +195,12 @@ export function createInitialSaveData(): GameSaveData {
       showGridSnap: true,
       showControlsHint: true,
     },
+    coins: 180,
+    totalEarnedCoins: 0,
+    toolTier: 1,
+    shippingBin: [],
+    artisanJobs: {},
+    dailyRequests: generateDailyRequests(1, 'Spring'),
   };
 }
 
@@ -289,19 +307,40 @@ export function advanceGameMinutes(
     if (crop.stage >= def.growthStages) harvestReadyCount += 1;
   }
 
+  // Advance artisan machines (preserves jars, tea infusers, passive beehives!)
+  advanceArtisanJobs(state, deltaGameMinutes);
+
   // Tick down foraging cooldowns
   for (const key of Object.keys(state.propCooldowns)) {
     state.propCooldowns[key] = Math.max(0, state.propCooldowns[key] - deltaGameMinutes);
     if (state.propCooldowns[key] === 0) delete state.propCooldowns[key];
   }
 
+  // Refresh daily bulletin on day rollover
+  if (dayChanged) {
+    state.dailyRequests = generateDailyRequests(state.day, state.season);
+  }
+
   return { dayChanged, seasonChanged, harvestReadyCount };
 }
 
-export function sleepToNextMorning(state: GameSaveData): { newDay: number; newSeason: Season } {
-  const minutesUntilMorning = state.minuteOfDay < 420 ? 420 - state.minuteOfDay : 1440 - state.minuteOfDay + 420;
-  advanceGameMinutes(state, minutesUntilMorning, Math.random());
-  return { newDay: state.day, newSeason: state.season };
+export function sleepToNextMorning(state: GameSaveData): {
+  newDay: number;
+  newSeason: Season;
+  summary: DaySummaryReport;
+} {
+  const minutesUntilMorning =
+    state.minuteOfDay < 420 ? 420 - state.minuteOfDay : 1440 - state.minuteOfDay + 420;
+  const shipped = settleShippingBin(state);
+  const res = advanceGameMinutes(state, minutesUntilMorning, Math.random());
+  const cropsWateredBySprinklers = applyMorningSprinklers(state);
+  const summary = buildMorningSummary(
+    state,
+    shipped,
+    cropsWateredBySprinklers,
+    res.harvestReadyCount
+  );
+  return { newDay: state.day, newSeason: state.season, summary };
 }
 
 // Inventory helpers
@@ -490,6 +529,14 @@ export function harvestCropAt(
   // Bonus seed drop!
   addItemToInventory(state.inventory, def.seedId, 1);
 
+  // Quality star harvest bonus coins based on Gardener skill & rarity!
+  const gardenerLevel = getLevelFromXp(state.progression.gardener).level;
+  const qualityBonus = crop.rare ? 18 : gardenerLevel >= 3 ? 10 : gardenerLevel >= 2 ? 5 : 0;
+  if (qualityBonus > 0) {
+    state.coins += qualityBonus;
+    state.totalEarnedCoins += qualityBonus;
+  }
+
   state.crops.splice(idx, 1);
   addProgressionXp(state, 'gardener', crop.rare ? 22 : 12);
 
@@ -509,7 +556,9 @@ export function harvestCropAt(
     harvestedItemId: rewardId,
     rare: crop.rare,
     message: crop.rare
-      ? `Rare bloom! Harvested ${ITEMS[rewardId]?.name ?? def.name} + seed!`
+      ? `🌟 Rare bloom! Harvested ${ITEMS[rewardId]?.name ?? def.name} + seed (+${qualityBonus} 🪙)!`
+      : qualityBonus > 0
+      ? `⭐ Harvested ${ITEMS[rewardId]?.name ?? def.name} (+${qualityBonus} 🪙 quality bonus)!`
       : `Harvested ${ITEMS[rewardId]?.name ?? def.name}!`,
   };
 }
@@ -855,6 +904,16 @@ export function deserializeSaveData(raw: string): GameSaveData | null {
       hudPrefs: { ...base.hudPrefs, ...(parsed.hudPrefs ?? {}) },
       restorations: { ...base.restorations, ...(parsed.restorations ?? {}) },
       landmarks: { ...base.landmarks, ...(parsed.landmarks ?? {}) },
+      coins: typeof parsed.coins === 'number' ? parsed.coins : base.coins,
+      totalEarnedCoins:
+        typeof parsed.totalEarnedCoins === 'number' ? parsed.totalEarnedCoins : base.totalEarnedCoins,
+      toolTier: parsed.toolTier === 2 || parsed.toolTier === 3 ? parsed.toolTier : 1,
+      shippingBin: Array.isArray(parsed.shippingBin) ? parsed.shippingBin : [],
+      artisanJobs: parsed.artisanJobs && typeof parsed.artisanJobs === 'object' ? parsed.artisanJobs : {},
+      dailyRequests:
+        Array.isArray(parsed.dailyRequests) && parsed.dailyRequests.length > 0
+          ? parsed.dailyRequests
+          : generateDailyRequests(parsed.day ?? 1, parsed.season ?? 'Spring'),
     };
   } catch {
     return null;

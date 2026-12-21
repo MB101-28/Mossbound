@@ -9,10 +9,12 @@ import {
   Save,
   Undo2,
   Redo2,
+  Store,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { ITEMS, REGION_INFO } from '../game/data';
+import { getFestivalForDay } from '../game/economy';
 import { formatClock } from '../game/simulation';
 import { EcosystemMetrics, GameSaveData, TerrainTileType } from '../game/types';
 import { getRegionAt } from '../game/worldGen';
@@ -38,10 +40,12 @@ interface GameHUDProps {
   onOpenCraft: () => void;
   onOpenJournal: () => void;
   onOpenMap: () => void;
+  onOpenShop: () => void;
   onSaveNow: () => void;
   onPause: () => void;
   onInteract: () => void;
   onTouchMove: (dx: number, dy: number) => void;
+  onCycleSeasonWeather: () => void;
 }
 
 const BRUSH_OPTIONS: { tile: TerrainTileType; label: string; color: string }[] = [
@@ -73,13 +77,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onOpenCraft,
   onOpenJournal,
   onOpenMap,
+  onOpenShop,
   onSaveNow,
   onPause,
   onInteract,
   onTouchMove,
+  onCycleSeasonWeather,
 }) => {
   const regionId = getRegionAt(save.playerPos.x, save.playerPos.y);
   const region = REGION_INFO[regionId];
+  const festival = getFestivalForDay(save.season, save.day);
   const selectedSlot = save.inventory[save.selectedHotbarIndex];
   const selectedItem = selectedSlot ? ITEMS[selectedSlot.itemId] : null;
   const isBrushActive = selectedItem?.id === 'tool_editor' && save.playerPos.scene === 'world';
@@ -101,14 +108,24 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       <div className="flex items-start justify-between gap-2 md:gap-4">
         {/* Top-left corner cluster */}
         <div className="pointer-events-auto bg-[#f7f1e1]/95 border border-[#c7b392] rounded-xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 shadow-sm text-[#35261d] min-w-0">
-          <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-[#695241] font-medium whitespace-nowrap">
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onCycleSeasonWeather();
+            }}
+            aria-label={`Cycle Season & Weather (currently ${save.season}, ${save.weather})`}
+            title="Click to shift season & weather"
+            className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-[#695241] hover:text-[#35261d] font-medium whitespace-nowrap cursor-pointer"
+          >
             <span>{save.season}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono-tabular">D{save.day}</span>
             <span aria-hidden="true">·</span>
             <span>{weatherIcon[save.weather] ?? ''}</span>
             <span className="hidden sm:inline">{save.weather}</span>
-          </div>
+          </button>
           <div className="flex items-baseline gap-2 sm:gap-3 mt-0.5">
             <span className="font-mono-tabular font-semibold text-sm sm:text-base text-[#2d1f17] whitespace-nowrap">
               {formatClock(save.minuteOfDay)}
@@ -118,8 +135,17 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </span>
           </div>
           {!save.hudPrefs.minimalHud && (
-            <div className="hidden sm:block text-[11px] text-[#6d5949] mt-0.5 font-mono-tabular whitespace-nowrap">
-              Harmony {ecosystem.valleyHarmonyScore}% · Restored {ecosystem.restorationCount}/6
+            <div className="flex items-center gap-2 text-[11px] text-[#6d5949] mt-0.5 font-mono-tabular whitespace-nowrap">
+              <span className="font-bold text-[#8a6116]">{save.coins ?? 0} 🪙</span>
+              <span aria-hidden="true">·</span>
+              <span className="hidden sm:inline">
+                Harmony {ecosystem.valleyHarmonyScore}% · {ecosystem.restorationCount}/6
+              </span>
+              {festival && (
+                <span className="text-[#a85f10] font-semibold">
+                  · {festival.emoji} Fest!
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -167,6 +193,20 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           >
             <BookOpen className="w-4 h-4" />
             <span className="hidden sm:inline">Journal</span>
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenShop();
+            }}
+            aria-label="Open Market & Bulletin (B)"
+            title="Market & Bulletin (B)"
+            className="w-8 h-8 sm:w-auto sm:h-9 sm:px-2.5 rounded-lg hover:bg-[#e8dcc2] text-[#35261d] flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer"
+          >
+            <Store className="w-4 h-4" />
+            <span className="hidden sm:inline">Shop</span>
           </button>
           <button
             type="button"

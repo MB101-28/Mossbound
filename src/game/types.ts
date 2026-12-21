@@ -81,6 +81,57 @@ export interface ItemDef {
 export interface InventorySlot {
   itemId: string;
   count: number;
+  quality?: 0 | 1 | 2; // 0: normal, 1: silver, 2: gold
+}
+
+export interface ShippingBinItem {
+  itemId: string;
+  count: number;
+  unitValue: number;
+}
+
+export interface ArtisanJob {
+  machineUid: string;
+  inputItemId: string;
+  outputItemId: string;
+  progressMinutes: number;
+  durationMinutes: number;
+  ready: boolean;
+}
+
+export interface DailyRequest {
+  id: string;
+  npcId: string;
+  title: string;
+  itemId: string;
+  count: number;
+  rewardCoins: number;
+  completed: boolean;
+}
+
+export interface DaySummaryReport {
+  day: number;
+  season: Season;
+  weather: Weather;
+  nextWeather: Weather;
+  shippedCount: number;
+  shippedEarnings: number;
+  shippedBreakdown: { category: string; amount: number; count: number }[];
+  cropsWateredBySprinklers: number;
+  cropsReadyCount: number;
+  artisanReadyCount: number;
+  festivalName: string | null;
+  festivalEmoji: string | null;
+  fortuneNote: string;
+}
+
+export interface FestivalDef {
+  season: Season;
+  dayOfSeason: number;
+  name: string;
+  emoji: string;
+  description: string;
+  accentColor: string;
 }
 
 export type TerrainTileType =
@@ -139,7 +190,8 @@ export type FurnitureCategory =
   | 'storage'
   | 'decor'
   | 'outdoor'
-  | 'habitat';
+  | 'habitat'
+  | 'artisan';
 
 export interface FurnitureDef {
   id: string;
@@ -150,7 +202,7 @@ export interface FurnitureDef {
   height: number;
   rotatable: boolean;
   solid: boolean;
-  interactiveAction?: 'sit' | 'sleep' | 'cook' | 'craft' | 'read' | 'ring' | 'photo_wall';
+  interactiveAction?: 'sit' | 'sleep' | 'cook' | 'craft' | 'read' | 'ring' | 'photo_wall' | 'artisan';
   lightRadius?: number;
   indoorOnly?: boolean;
   outdoorOnly?: boolean;
@@ -453,4 +505,10 @@ export interface GameSaveData {
   propCooldowns: Record<string, number>;
   audio: AudioSettings;
   hudPrefs: HUDPreferences;
+  coins: number;
+  totalEarnedCoins: number;
+  toolTier: 1 | 2 | 3;
+  shippingBin: ShippingBinItem[];
+  artisanJobs: Record<string, ArtisanJob>;
+  dailyRequests: DailyRequest[];
 }

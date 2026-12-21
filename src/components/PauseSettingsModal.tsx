@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
 import { Download, RotateCcw, Upload, X } from 'lucide-react';
-import { AudioSettings, HUDPreferences } from '../game/types';
+import { AudioSettings, HUDPreferences, Season, Weather } from '../game/types';
 
 interface PauseSettingsModalProps {
   audio: AudioSettings;
   hudPrefs: HUDPreferences;
+  season: Season;
+  weather: Weather;
+  onChangeSeason: (s: Season) => void;
+  onChangeWeather: (w: Weather) => void;
   onUpdateAudio: (next: AudioSettings) => void;
   onUpdateHudPrefs: (next: HUDPreferences) => void;
   onExportSave: () => string;
@@ -17,6 +21,10 @@ interface PauseSettingsModalProps {
 export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
   audio,
   hudPrefs,
+  season,
+  weather,
+  onChangeSeason,
+  onChangeWeather,
   onUpdateAudio,
   onUpdateHudPrefs,
   onExportSave,
@@ -129,6 +137,60 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
                 className="w-4 h-4 accent-[#3e6e48]"
               />
             </label>
+          </div>
+
+          {/* Valley Atmosphere: Season & Weather */}
+          <div className="border-t border-[#dfd1b8] pt-4 space-y-3">
+            <h3 className="font-display font-bold text-base">Season &amp; Weather Atmosphere</h3>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  ['Spring', '🌸'],
+                  ['Summer', '🌻'],
+                  ['Autumn', '🍂'],
+                  ['Winter', '❄️'],
+                ] as [Season, string][]
+              ).map(([s, emoji]) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => onChangeSeason(s)}
+                  className={`px-2 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    season === s
+                      ? 'bg-[#3e6e48] text-white'
+                      : 'bg-[#ede3cc] hover:bg-[#e2d4b5] text-[#35261d]'
+                  }`}
+                >
+                  {emoji} {s}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['Sunny', '☀️'],
+                  ['Breezy', '🍃'],
+                  ['Cloudy', '☁️'],
+                  ['Foggy', '🌫️'],
+                  ['Rainy', '🌧️'],
+                  ['Stormy', '⛈️'],
+                  ['Snowy', '❄️'],
+                ] as [Weather, string][]
+              ).map(([w, emoji]) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => onChangeWeather(w)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                    weather === w
+                      ? 'bg-[#c97b3e] text-white'
+                      : 'bg-[#ede3cc] hover:bg-[#e2d4b5] text-[#35261d]'
+                  }`}
+                >
+                  {emoji} {w}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Save & Share Blueprint / Valley Export */}

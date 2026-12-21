@@ -165,12 +165,8 @@ export function buildWorldMap(): WorldMapData {
     }
   }
 
-  // Player Cottage hillside clearing in Fernwhisper Woods (x: 16..30, y: 14..28)
-  paintRect(16, 15, 29, 28, 'grass');
-  // Stone retaining terrace behind cottage (matches reference image 1!)
-  for (let x = 17; x <= 27; x++) {
-    tiles[15][x] = 'cliff_wall';
-  }
+  // Player Cottage hillside clearing in Fernwhisper Woods (seamlessly blended with forest moss!)
+  paintRect(16, 15, 29, 28, 'forest_moss');
   // Starter garden soil plot just southwest of cottage
   paintRect(16, 23, 20, 26, 'soil');
   // Starter tilled patch so player immediately recognizes gardening spot
@@ -285,9 +281,10 @@ export function buildWorldMap(): WorldMapData {
 
   // Clear tiles under buildings to ground
   for (const b of buildings) {
+    const bgTile = b.style === 'player_cottage' ? 'forest_moss' : 'grass';
     for (let yy = b.y; yy < b.y + b.h; yy++) {
       for (let xx = b.x; xx < b.x + b.w; xx++) {
-        if (tiles[yy]?.[xx]) tiles[yy][xx] = 'grass';
+        if (tiles[yy]?.[xx]) tiles[yy][xx] = bgTile;
       }
     }
   }
@@ -300,14 +297,23 @@ export function buildWorldMap(): WorldMapData {
   };
 
   // Cottage exterior props (matching reference image 1: workbench, easel, stepping stones, lantern, bell)
-  addProp({ kind: 'workbench', x: 18.5, y: 20.5, region: 'fernwhisper', variant: 0, label: 'Outdoor Workbench' });
-  addProp({ kind: 'easel', x: 20.5, y: 21.5, region: 'fernwhisper', variant: 0, label: 'Woodland Easel' });
-  addProp({ kind: 'lantern_post', x: 25.5, y: 20.5, region: 'fernwhisper', variant: 0 });
-  addProp({ kind: 'bell', x: 26.5, y: 19.5, region: 'fernwhisper', variant: 0, label: 'Cottage Brass Bell' });
-  addProp({ kind: 'signpost', x: 24, y: 27, region: 'fernwhisper', variant: 0, label: 'East: Sunpetal & Village · South: Moonmilk Lake' });
-  addProp({ kind: 'bench', x: 26.5, y: 22.5, region: 'fernwhisper', variant: 0 });
-  addProp({ kind: 'stepping_stone', x: 22, y: 21, region: 'fernwhisper', variant: 0 });
-  addProp({ kind: 'stepping_stone', x: 22, y: 22, region: 'fernwhisper', variant: 1 });
+  addProp({ kind: 'workbench', x: 18.2, y: 20.6, region: 'fernwhisper', variant: 0, label: 'Outdoor Workbench' });
+  addProp({ kind: 'easel', x: 20.4, y: 21.6, region: 'fernwhisper', variant: 0, label: 'Woodland Easel' });
+  addProp({ kind: 'lantern_post', x: 25.4, y: 20.0, region: 'fernwhisper', variant: 0 });
+  addProp({ kind: 'bell', x: 26.8, y: 19.6, region: 'fernwhisper', variant: 0, label: 'Cottage Brass Bell' });
+  addProp({ kind: 'signpost', x: 24.4, y: 26.8, region: 'fernwhisper', variant: 0, label: 'East: Sunpetal & Village · South: Moonmilk Lake' });
+  addProp({ kind: 'bench', x: 27.6, y: 26.0, region: 'fernwhisper', variant: 0 });
+  // Lush framing trees & flowering bushes hugging the cottage terrace just like Reference Image 1
+  addProp({ kind: 'tree_oak', x: 15.2, y: 17.8, region: 'fernwhisper', variant: 0, harvestableItemId: 'mat_wood' });
+  addProp({ kind: 'tree_oak', x: 14.8, y: 21.5, region: 'fernwhisper', variant: 2, harvestableItemId: 'mat_wood' });
+  addProp({ kind: 'tree_oak', x: 28.0, y: 17.5, region: 'fernwhisper', variant: 1, harvestableItemId: 'mat_wood' });
+  addProp({ kind: 'tree_oak', x: 28.6, y: 22.8, region: 'fernwhisper', variant: 2, harvestableItemId: 'mat_wood' });
+  addProp({ kind: 'tree_oak', x: 17.5, y: 14.8, region: 'fernwhisper', variant: 1, harvestableItemId: 'mat_wood' });
+  addProp({ kind: 'tree_oak', x: 26.8, y: 14.8, region: 'fernwhisper', variant: 0, harvestableItemId: 'mat_wood' });
+  addProp({ kind: 'berry_bush', x: 16.4, y: 19.8, region: 'fernwhisper', variant: 1, harvestableItemId: 'crop_strawberry' });
+  addProp({ kind: 'berry_bush', x: 27.6, y: 20.6, region: 'fernwhisper', variant: 0, harvestableItemId: 'crop_blueberry' });
+  addProp({ kind: 'wildflower', x: 19.2, y: 15.8, region: 'fernwhisper', variant: 0, harvestableItemId: 'mat_fiber' });
+  addProp({ kind: 'wildflower', x: 25.4, y: 15.6, region: 'fernwhisper', variant: 1, harvestableItemId: 'mat_fiber' });
 
   // Secret & special landmarks props
   addProp({
